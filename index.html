@@ -33,15 +33,22 @@
   label { font-size: 12px; color: #94a3b8; display: block; margin-top: 10px; }
   button.primary { width: 100%; padding: 12px; border-radius: 10px; border: none; background: #38bdf8; color: #0f172a; font-weight: 700; font-size: 15px; margin-top: 12px; }
   button.secondary { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #334155; background: transparent; color: #e2e8f0; font-size: 14px; margin-top: 8px; }
+  button.mini { padding: 4px 8px; border-radius: 8px; border: 1px solid #334155; background: transparent; color: #e2e8f0; font-size: 12px; margin-left: 4px; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
   .badge.ok { background: #14532d; color: #4ade80; }
   .badge.no { background: #7f1d1d; color: #f87171; }
+  .badge.pend { background: #78350f; color: #fbbf24; }
   .bar { height: 8px; background: #334155; border-radius: 999px; overflow: hidden; margin-top: 6px; }
   .bar > div { height: 100%; background: #38bdf8; }
   .bar.warn > div { background: #fbbf24; }
   .bar.danger > div { background: #f87171; }
   .hidden { display: none; }
   .small { font-size: 11px; color: #94a3b8; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 6px 4px; text-align: right; border-bottom: 1px solid #334155; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: #94a3b8; font-weight: 600; }
+  .edit-box { background: #0f172a; border: 1px solid #38bdf8; border-radius: 10px; padding: 10px; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -50,12 +57,13 @@
   <p id="fechaHoy"></p>
 </header>
 <div class="tabs">
-  <button class="active" onclick="showTab('resumen')">Resumen</button>
-  <button onclick="showTab('fijos')">Fijos</button>
-  <button onclick="showTab('msi')">MSI</button>
-  <button onclick="showTab('quincenas')">Quincenas</button>
-  <button onclick="showTab('recordatorios')">Recordatorios</button>
-  <button onclick="showTab('ajustes')">Ajustes</button>
+  <button class="active" onclick="showTab('resumen', event)">Resumen</button>
+  <button onclick="showTab('fijos', event)">Fijos</button>
+  <button onclick="showTab('msi', event)">MSI</button>
+  <button onclick="showTab('quincenas', event)">Quincenas</button>
+  <button onclick="showTab('proyeccion', event)">Proyección</button>
+  <button onclick="showTab('recordatorios', event)">Recordatorios</button>
+  <button onclick="showTab('ajustes', event)">Ajustes</button>
 </div>
 
 <div class="content">
@@ -132,6 +140,16 @@
     </div>
   </div>
 
+  <div id="tab-proyeccion" class="hidden">
+    <div class="card">
+      <h2>Proyección mes a mes</h2>
+      <p class="small">Desde ene 2026 hasta dic 2027. Se recalcula con tus datos actuales.</p>
+      <div style="overflow-x:auto">
+        <table id="tablaProyeccion"></table>
+      </div>
+    </div>
+  </div>
+
   <div id="tab-recordatorios" class="hidden">
     <div class="card">
       <h2>Recordatorios de pago</h2>
@@ -158,7 +176,7 @@
 </div>
 
 <script>
-const LS_KEY = 'finanzasJonna_v1';
+const LS_KEY = 'finanzasJonna_v2';
 let estado = {
   fechaCorte: new Date().toISOString().slice(0,10),
   sueldo1: 8000,
@@ -178,12 +196,19 @@ let estado = {
     { concepto: 'cosa 6 palacio', deuda: 3000.00, meses: 1, pago: 3000.00, inicio: '2026-01-01', dia: 8 },
     { concepto: 'cel', deuda: 30000.00, meses: 15, pago: 2000.00, inicio: '2025-11-01', dia: 28 }
   ],
-  pagados: {}
+  pagados: {},
+  editando: null
 };
 
 function cargar() {
   const raw = localStorage.getItem(LS_KEY);
-  if (raw) { try { estado = JSON.parse(raw); } catch(e) {} }
+  if (raw) { try { estado = Object.assign(estado, JSON.parse(raw)); } catch(e) {} }
+  // Migración: si viene de v1, el ahorro era mensual; lo pasamos a quincenal
+  if (!localStorage.getItem(LS_KEY)) {
+    estado.fijos = estado.fijos.map(f =>
+      f.concepto === 'Ahorro nómina' ? { ...f, monto: 4590, dia: 0 } : f
+    );
+  }
 }
 function guardar() { localStorage.setItem(LS_KEY, JSON.stringify(estado)); }
 function fmt(n) { return '$' + Number(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
@@ -201,7 +226,9 @@ function msiCalculado(m) {
   const mesActual = Math.min(mesesTranscurridos(m.inicio, estado.fechaCorte), m.meses);
   const pagado = m.pago * mesActual;
   const saldo = Math.max(0, m.deuda - pagado);
-  return { mesActual, pagado, saldo, activo: saldo > 0.01 };
+  const activo = saldo > 0.01;
+  const pendiente = mesActual === 0;
+  return { mesActual, pagado, saldo, activo, pendiente };
 }
 function totalFijos() { return estado.fijos.reduce((s, f) => s + Number(f.monto), 0); }
 function totalMsiActivo() { return estado.msi.reduce((s, m) => s + (msiCalculado(m).activo ? Number(m.pago) : 0), 0); }
@@ -226,29 +253,59 @@ function render() {
   bar.firstElementChild.style.width = Math.min(100, p * 100) + '%';
   document.getElementById('rDeuda').textContent = fmt(totalDeuda());
 
-  document.getElementById('listaFijos').innerHTML = estado.fijos.map((f, i) =>
-    `<div class="row"><span class="label">${f.concepto} (día ${f.dia || 'nómina'})</span>
-     <span class="value">${fmt(f.monto)} <button class="secondary" style="width:auto;padding:4px 8px;margin:0" onclick="borrarFijo(${i})">✕</button></span></div>`
-  ).join('');
-
-  document.getElementById('listaMsi').innerHTML = estado.msi.map((m, i) => {
-    const c = msiCalculado(m);
+  // Fijos (con edición)
+  document.getElementById('listaFijos').innerHTML = estado.fijos.map((f, i) => {
+    const editando = estado.editando === 'fijo_' + i;
     return `<div class="row" style="flex-direction:column;align-items:stretch;gap:4px">
-      <div style="display:flex;justify-content:space-between">
-        <span class="label">${m.concepto}</span>
-        <span class="badge ${c.activo ? 'no' : 'ok'}">${c.activo ? 'ACTIVO' : 'PAGADO'}</span>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span class="label">${f.concepto} (día ${f.dia || 'nómina'})</span>
+        <span class="value">${fmt(f.monto)}
+          <button class="mini" onclick="editarFijo(${i})">✏️</button>
+          <button class="mini" onclick="borrarFijo(${i})">✕</button>
+        </span>
       </div>
-      <div class="small">Pago: ${fmt(m.pago)} · Mes ${c.mesActual}/${m.meses} · Saldo: ${fmt(c.saldo)}</div>
-      <div class="bar ${c.activo ? 'warn' : ''}"><div style="width:${(c.pagado / m.deuda) * 100}%"></div></div>
-      <button class="secondary" style="width:auto;padding:4px 8px;margin:0" onclick="borrarMsi(${i})">Eliminar</button>
+      ${editando ? `<div class="edit-box">
+        <label>Monto</label><input id="ef_monto_${i}" type="number" inputmode="decimal" value="${f.monto}">
+        <label>Día (0 = nómina)</label><input id="ef_dia_${i}" type="number" inputmode="numeric" value="${f.dia}">
+        <button class="primary" onclick="guardarFijo(${i})">Guardar cambios</button>
+      </div>` : ''}
     </div>`;
   }).join('');
 
+  // MSI (con edición)
+  document.getElementById('listaMsi').innerHTML = estado.msi.map((m, i) => {
+    const c = msiCalculado(m);
+    const estadoTxt = c.pendiente ? 'PENDIENTE' : (c.activo ? 'ACTIVO' : 'PAGADO');
+    const badge = c.pendiente ? 'pend' : (c.activo ? 'no' : 'ok');
+    const editando = estado.editando === 'msi_' + i;
+    return `<div class="row" style="flex-direction:column;align-items:stretch;gap:4px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span class="label">${m.concepto}</span>
+        <span><span class="badge ${badge}">${estadoTxt}</span>
+          <button class="mini" onclick="editarMsi(${i})">✏️</button>
+          <button class="mini" onclick="borrarMsi(${i})">✕</button>
+        </span>
+      </div>
+      <div class="small">Pago: ${fmt(m.pago)} · Mes ${c.mesActual}/${m.meses} · Saldo: ${fmt(c.saldo)}</div>
+      <div class="bar ${c.activo ? 'warn' : ''}"><div style="width:${Math.min(100,(c.pagado / m.deuda) * 100)}%"></div></div>
+      ${editando ? `<div class="edit-box">
+        <label>Monto mensual</label><input id="em_pago_${i}" type="number" inputmode="decimal" value="${m.pago}">
+        <label>Fecha de inicio</label><input id="em_inicio_${i}" type="date" value="${m.inicio}">
+        <label>Día de pago</label><input id="em_dia_${i}" type="number" inputmode="numeric" value="${m.dia}">
+        <label>Meses totales</label><input id="em_meses_${i}" type="number" inputmode="numeric" value="${m.meses}">
+        <button class="primary" onclick="guardarMsi(${i})">Guardar cambios</button>
+      </div>` : ''}
+    </div>`;
+  }).join('');
+
+  // Quincenas (ahorro 4590 en cada quincena)
+  const ahorro = estado.fijos.filter(f => f.dia === 0).reduce((s, f) => s + Number(f.monto), 0);
   const fijos1 = estado.fijos.filter(f => f.dia > 0 && f.dia <= 15).reduce((s, f) => s + Number(f.monto), 0);
-  const fijos2 = estado.fijos.filter(f => f.dia === 0 || f.dia > 15).reduce((s, f) => s + Number(f.monto), 0);
+  const fijos2 = estado.fijos.filter(f => f.dia > 15).reduce((s, f) => s + Number(f.monto), 0);
   const msi1 = estado.msi.filter(m => msiCalculado(m).activo && m.dia <= 15).reduce((s, m) => s + Number(m.pago), 0);
   const msi2 = estado.msi.filter(m => msiCalculado(m).activo && m.dia > 15).reduce((s, m) => s + Number(m.pago), 0);
-  const g1 = fijos1 + msi1, g2 = fijos2 + msi2;
+  const g1 = fijos1 + msi1 + ahorro;
+  const g2 = fijos2 + msi2 + ahorro;
   const i1 = Number(estado.sueldo1), i2 = Number(estado.sueldo2);
   document.getElementById('qIng1').textContent = fmt(i1);
   document.getElementById('qIng2').textContent = fmt(i2);
@@ -262,11 +319,15 @@ function render() {
   document.getElementById('qGuardar').textContent = fmt(falta);
   document.getElementById('qPctReserva').textContent = pct(i1 ? falta / i1 : 0);
 
+  // Proyección
+  renderProyeccion();
+
+  // Recordatorios
   const hoy = new Date();
   const diaHoy = hoy.getDate();
   const recs = [];
   estado.fijos.forEach(f => { if (f.dia > 0) recs.push({ dia: f.dia, concepto: f.concepto, monto: f.monto, quincena: f.dia <= 15 ? '1ª' : '2ª', key: 'fijo_' + f.concepto }); });
-  estado.msi.forEach(m => { if (msiCalculado(m).activo) recs.push({ dia: m.dia, concepto: m.concepto, monto: m.pago, quincena: m.dia <= 15 ? '1ª' : '2ª', key: 'msi_' + m.concepto }); });
+  estado.msi.forEach(m => { const c = msiCalculado(m); if (c.activo) recs.push({ dia: m.dia, concepto: m.concepto, monto: m.pago, quincena: m.dia <= 15 ? '1ª' : '2ª', key: 'msi_' + m.concepto }); });
   recs.sort((a, b) => a.dia - b.dia);
   document.getElementById('listaRecordatorios').innerHTML = recs.map(r => {
     const pagado = estado.pagados[r.key] === estado.fechaCorte;
@@ -284,10 +345,46 @@ function render() {
   document.getElementById('sueldo2').value = estado.sueldo2;
 }
 
+function renderProyeccion() {
+  const meses = [];
+  const inicio = new Date('2026-01-01T00:00:00');
+  for (let i = 0; i < 24; i++) {
+    const d = new Date(inicio.getFullYear(), inicio.getMonth() + i, 1);
+    meses.push(d.toISOString().slice(0,10));
+  }
+  const ing = totalIngresos(), fij = totalFijos();
+  let html = '<tr><th>Mes</th><th>Ingresos</th><th>Fijos</th><th>MSI</th><th>Total</th><th>Disp.</th><th>Deuda</th></tr>';
+  meses.forEach(f => {
+    const msi = estado.msi.reduce((s, m) => {
+      const c = msiCalculado({ ...m, inicio: m.inicio });
+      // calculamos con fecha de corte = primer día del mes
+      const mesActual = Math.min(mesesTranscurridos(m.inicio, f), m.meses);
+      const activo = mesActual > 0 && mesActual <= m.meses && (m.deuda - m.pago * mesActual) > 0.01;
+      return s + (activo ? Number(m.pago) : 0);
+    }, 0);
+    const tot = fij + msi, disp = ing - tot;
+    const deuda = estado.msi.reduce((s, m) => {
+      const mesActual = Math.min(mesesTranscurridos(m.inicio, f), m.meses);
+      return s + Math.max(0, m.deuda - m.pago * mesActual);
+    }, 0);
+    const nombre = new Date(f + 'T00:00:00').toLocaleDateString('es-MX', { month: 'short', year: '2-digit' });
+    html += `<tr>
+      <td>${nombre}</td>
+      <td>${fmt(ing)}</td>
+      <td>${fmt(fij)}</td>
+      <td>${fmt(msi)}</td>
+      <td>${fmt(tot)}</td>
+      <td class="${disp >= 0 ? 'positive' : 'negative'}">${fmt(disp)}</td>
+      <td>${fmt(deuda)}</td>
+    </tr>`;
+  });
+  document.getElementById('tablaProyeccion').innerHTML = html;
+}
+
 function showTab(t, ev) {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
   if (ev && ev.target) ev.target.classList.add('active');
-  ['resumen','fijos','msi','quincenas','recordatorios','ajustes'].forEach(x => {
+  ['resumen','fijos','msi','quincenas','proyeccion','recordatorios','ajustes'].forEach(x => {
     document.getElementById('tab-' + x).classList.toggle('hidden', x !== t);
   });
 }
@@ -304,6 +401,14 @@ function agregarFijo() {
   guardar(); render();
 }
 function borrarFijo(i) { if (confirm('¿Eliminar?')) { estado.fijos.splice(i, 1); guardar(); render(); } }
+function editarFijo(i) { estado.editando = estado.editando === 'fijo_' + i ? null : 'fijo_' + i; render(); }
+function guardarFijo(i) {
+  const m = parseFloat(document.getElementById('ef_monto_' + i).value);
+  const d = parseInt(document.getElementById('ef_dia_' + i).value) || 0;
+  if (isNaN(m)) return alert('Monto inválido');
+  estado.fijos[i].monto = m; estado.fijos[i].dia = d;
+  estado.editando = null; guardar(); render();
+}
 function agregarMsi() {
   const c = document.getElementById('msiConcepto').value.trim();
   const deuda = parseFloat(document.getElementById('msiDeuda').value);
@@ -317,6 +422,20 @@ function agregarMsi() {
   ['msiConcepto','msiDeuda','msiMeses','msiPago','msiInicio','msiDia'].forEach(id => document.getElementById(id).value = '');
 }
 function borrarMsi(i) { if (confirm('¿Eliminar?')) { estado.msi.splice(i, 1); guardar(); render(); } }
+function editarMsi(i) { estado.editando = estado.editando === 'msi_' + i ? null : 'msi_' + i; render(); }
+function guardarMsi(i) {
+  const pago = parseFloat(document.getElementById('em_pago_' + i).value);
+  const inicio = document.getElementById('em_inicio_' + i).value;
+  const dia = parseInt(document.getElementById('em_dia_' + i).value) || 8;
+  const meses = parseInt(document.getElementById('em_meses_' + i).value);
+  if (isNaN(pago) || !inicio || isNaN(meses)) return alert('Datos inválidos');
+  estado.msi[i].pago = pago;
+  estado.msi[i].inicio = inicio;
+  estado.msi[i].dia = dia;
+  estado.msi[i].meses = meses;
+  estado.msi[i].deuda = pago * meses;
+  estado.editando = null; guardar(); render();
+}
 function togglePagado(key) { estado.pagados[key] = estado.pagados[key] === estado.fechaCorte ? null : estado.fechaCorte; guardar(); render(); }
 function guardarSueldos() { estado.sueldo1 = parseFloat(document.getElementById('sueldo1').value) || 0; estado.sueldo2 = parseFloat(document.getElementById('sueldo2').value) || 0; guardar(); render(); alert('Guardado'); }
 function exportar() {
