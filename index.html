@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Finanzas Jonna</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Finanzas">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; padding-bottom: 80px; }
+  header { background: #1e293b; padding: 16px; position: sticky; top: 0; z-index: 10; border-bottom: 1px solid #334155; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; font-size: 12px; color: #94a3b8; }
+  .tabs { display: flex; overflow-x: auto; background: #1e293b; border-bottom: 1px solid #334155; }
+  .tabs button { flex: 0 0 auto; padding: 12px 16px; background: none; border: none; color: #94a3b8; font-size: 14px; font-weight: 600; border-bottom: 2px solid transparent; }
+  .tabs button.active { color: #38bdf8; border-bottom-color: #38bdf8; }
+  .content { padding: 16px; }
+  .card { background: #1e293b; border-radius: 14px; padding: 16px; margin-bottom: 12px; border: 1px solid #334155; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; color: #38bdf8; }
+  .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #334155; font-size: 14px; }
+  .row:last-child { border-bottom: none; }
+  .row .label { color: #94a3b8; }
+  .row .value { font-weight: 600; }
+  .positive { color: #4ade80; }
+  .negative { color: #f87171; }
+  .warn { color: #fbbf24; }
+  .big { font-size: 22px; font-weight: 700; }
+  input, select { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #334155; background: #0f172a; color: #e2e8f0; font-size: 14px; margin-top: 4px; }
+  label { font-size: 12px; color: #94a3b8; display: block; margin-top: 10px; }
+  button.primary { width: 100%; padding: 12px; border-radius: 10px; border: none; background: #38bdf8; color: #0f172a; font-weight: 700; font-size: 15px; margin-top: 12px; }
+  button.secondary { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #334155; background: transparent; color: #e2e8f0; font-size: 14px; margin-top: 8px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .badge.ok { background: #14532d; color: #4ade80; }
+  .badge.no { background: #7f1d1d; color: #f87171; }
+  .bar { height: 8px; background: #334155; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+  .bar > div { height: 100%; background: #38bdf8; }
+  .bar.warn > div { background: #fbbf24; }
+  .bar.danger > div { background: #f87171; }
+  .hidden { display: none; }
+  .small { font-size: 11px; color: #94a3b8; }
+</style>
+</head>
+<body>
+<header>
+  <h1>💸 Finanzas Jonna</h1>
+  <p id="fechaHoy"></p>
+</header>
+<div class="tabs">
+  <button class="active" onclick="showTab('resumen')">Resumen</button>
+  <button onclick="showTab('fijos')">Fijos</button>
+  <button onclick="showTab('msi')">MSI</button>
+  <button onclick="showTab('quincenas')">Quincenas</button>
+  <button onclick="showTab('recordatorios')">Recordatorios</button>
+  <button onclick="showTab('ajustes')">Ajustes</button>
+</div>
+
+<div class="content">
+  <div id="tab-resumen">
+    <div class="card">
+      <h2>Fecha de corte</h2>
+      <input type="date" id="fechaCorte" onchange="guardarFechaCorte()">
+      <p class="small">Cámbiala para simular cualquier mes.</p>
+    </div>
+    <div class="card">
+      <h2>Resumen del mes</h2>
+      <div class="row"><span class="label">Total ingresos</span><span class="value" id="rIngresos"></span></div>
+      <div class="row"><span class="label">Gastos fijos</span><span class="value" id="rFijos"></span></div>
+      <div class="row"><span class="label">Pagos MSI activos</span><span class="value" id="rMsi"></span></div>
+      <div class="row"><span class="label">Total gastos</span><span class="value" id="rTotal"></span></div>
+      <div class="row"><span class="label">Disponible</span><span class="value big" id="rDisponible"></span></div>
+      <div class="row"><span class="label">% gastado</span><span class="value" id="rPct"></span></div>
+      <div class="bar" id="barPct"><div></div></div>
+    </div>
+    <div class="card">
+      <h2>Deuda total restante</h2>
+      <div class="row"><span class="label">Saldo MSI + cel</span><span class="value big" id="rDeuda"></span></div>
+    </div>
+  </div>
+
+  <div id="tab-fijos" class="hidden">
+    <div class="card">
+      <h2>Gastos fijos</h2>
+      <div id="listaFijos"></div>
+    </div>
+    <div class="card">
+      <h2>Agregar gasto fijo</h2>
+      <label>Concepto</label><input id="fijoConcepto" placeholder="Ej. Renta">
+      <label>Monto mensual</label><input id="fijoMonto" type="number" inputmode="decimal" placeholder="1500">
+      <label>Día de pago (0 = nómina)</label><input id="fijoDia" type="number" inputmode="numeric" placeholder="1">
+      <button class="primary" onclick="agregarFijo()">Agregar</button>
+    </div>
+  </div>
+
+  <div id="tab-msi" class="hidden">
+    <div class="card">
+      <h2>Pagos a meses</h2>
+      <div id="listaMsi"></div>
+    </div>
+    <div class="card">
+      <h2>Agregar deuda</h2>
+      <label>Concepto</label><input id="msiConcepto" placeholder="Ej. cosa 7">
+      <label>Deuda total</label><input id="msiDeuda" type="number" inputmode="decimal" placeholder="3000">
+      <label>Meses totales</label><input id="msiMeses" type="number" inputmode="numeric" placeholder="6">
+      <label>Pago mensual</label><input id="msiPago" type="number" inputmode="decimal" placeholder="500">
+      <label>Fecha inicio</label><input id="msiInicio" type="date">
+      <label>Día de pago</label><input id="msiDia" type="number" inputmode="numeric" placeholder="8">
+      <button class="primary" onclick="agregarMsi()">Agregar</button>
+    </div>
+  </div>
+
+  <div id="tab-quincenas" class="hidden">
+    <div class="card">
+      <h2>Distribución por quincena</h2>
+      <div id="listaQuincenas"></div>
+    </div>
+    <div class="card">
+      <h2>% a guardar</h2>
+      <div class="row"><span class="label">Ingreso 1ª quincena</span><span class="value" id="qIng1"></span></div>
+      <div class="row"><span class="label">Ingreso 2ª quincena</span><span class="value" id="qIng2"></span></div>
+      <div class="row"><span class="label">Gastos 1ª quincena</span><span class="value" id="qGasto1"></span></div>
+      <div class="row"><span class="label">Gastos 2ª quincena</span><span class="value" id="qGasto2"></span></div>
+      <div class="row"><span class="label">% a guardar 1ª</span><span class="value" id="qPct1"></span></div>
+      <div class="row"><span class="label">% a guardar 2ª</span><span class="value" id="qPct2"></span></div>
+      <div class="row"><span class="label">Disponible 1ª</span><span class="value" id="qDisp1"></span></div>
+      <div class="row"><span class="label">Disponible 2ª</span><span class="value" id="qDisp2"></span></div>
+      <div class="row"><span class="label">Guardar de 1ª para 2ª</span><span class="value big" id="qGuardar"></span></div>
+      <div class="row"><span class="label">% del ingreso 1ª a reservar</span><span class="value" id="qPctReserva"></span></div>
+    </div>
+  </div>
+
+  <div id="tab-recordatorios" class="hidden">
+    <div class="card">
+      <h2>Recordatorios de pago</h2>
+      <p class="small">Marca ✅ cuando pagues. La ⚠️ aparece si ya pasó el día y no está pagado.</p>
+      <div id="listaRecordatorios"></div>
+    </div>
+  </div>
+
+  <div id="tab-ajustes" class="hidden">
+    <div class="card">
+      <h2>Ingresos</h2>
+      <label>Sueldo 1ª quincena</label><input id="sueldo1" type="number" inputmode="decimal">
+      <label>Sueldo 2ª quincena</label><input id="sueldo2" type="number" inputmode="decimal">
+      <button class="primary" onclick="guardarSueldos()">Guardar</button>
+    </div>
+    <div class="card">
+      <h2>Respaldo</h2>
+      <button class="secondary" onclick="exportar()">📤 Exportar JSON</button>
+      <button class="secondary" onclick="document.getElementById('importFile').click()">📥 Importar JSON</button>
+      <input type="file" id="importFile" accept=".json" class="hidden" onchange="importar(event)">
+      <button class="secondary" onclick="resetear()">🗑️ Borrar todo</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const LS_KEY = 'finanzasJonna_v1';
+let estado = {
+  fechaCorte: new Date().toISOString().slice(0,10),
+  sueldo1: 8000,
+  sueldo2: 8000,
+  fijos: [
+    { concepto: 'Renta', monto: 1500, dia: 1 },
+    { concepto: 'Plan cel', monto: 611, dia: 10 },
+    { concepto: 'Spotify', monto: 200, dia: 5 },
+    { concepto: 'Ahorro nómina', monto: 4590, dia: 0 }
+  ],
+  msi: [
+    { concepto: 'cosa 1 palacio', deuda: 1679.22, meses: 6, pago: 279.87, inicio: '2026-01-01', dia: 8 },
+    { concepto: 'cosa 2 palacio', deuda: 2879.10, meses: 9, pago: 319.90, inicio: '2026-01-01', dia: 8 },
+    { concepto: 'cosa 3 palacio', deuda: 771.39, meses: 3, pago: 257.13, inicio: '2026-01-01', dia: 8 },
+    { concepto: 'cosa 4 palacio', deuda: 15432.00, meses: 12, pago: 1286.00, inicio: '2026-01-01', dia: 8 },
+    { concepto: 'cosa 5 palacio', deuda: 1909.00, meses: 1, pago: 1909.00, inicio: '2026-01-01', dia: 8 },
+    { concepto: 'cosa 6 palacio', deuda: 3000.00, meses: 1, pago: 3000.00, inicio: '2026-01-01', dia: 8 },
+    { concepto: 'cel', deuda: 30000.00, meses: 15, pago: 2000.00, inicio: '2025-11-01', dia: 28 }
+  ],
+  pagados: {}
+};
+
+function cargar() {
+  const raw = localStorage.getItem(LS_KEY);
+  if (raw) { try { estado = JSON.parse(raw); } catch(e) {} }
+}
+function guardar() { localStorage.setItem(LS_KEY, JSON.stringify(estado)); }
+function fmt(n) { return '$' + Number(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function pct(n) { return (n*100).toFixed(2) + '%'; }
+
+function mesesTranscurridos(inicio, corte) {
+  const i = new Date(inicio + 'T00:00:00');
+  const c = new Date(corte + 'T00:00:00');
+  if (c < i) return 0;
+  let m = (c.getFullYear() - i.getFullYear()) * 12 + (c.getMonth() - i.getMonth());
+  if (c.getDate() < i.getDate()) m--;
+  return Math.max(0, m) + 1;
+}
+function msiCalculado(m) {
+  const mesActual = Math.min(mesesTranscurridos(m.inicio, estado.fechaCorte), m.meses);
+  const pagado = m.pago * mesActual;
+  const saldo = Math.max(0, m.deuda - pagado);
+  return { mesActual, pagado, saldo, activo: saldo > 0.01 };
+}
+function totalFijos() { return estado.fijos.reduce((s, f) => s + Number(f.monto), 0); }
+function totalMsiActivo() { return estado.msi.reduce((s, m) => s + (msiCalculado(m).activo ? Number(m.pago) : 0), 0); }
+function totalDeuda() { return estado.msi.reduce((s, m) => s + msiCalculado(m).saldo, 0); }
+function totalIngresos() { return Number(estado.sueldo1) + Number(estado.sueldo2); }
+
+function render() {
+  document.getElementById('fechaCorte').value = estado.fechaCorte;
+  document.getElementById('fechaHoy').textContent = 'Corte: ' + estado.fechaCorte;
+  const ing = totalIngresos(), fij = totalFijos(), msi = totalMsiActivo();
+  const tot = fij + msi, disp = ing - tot, p = ing > 0 ? tot / ing : 0;
+  document.getElementById('rIngresos').textContent = fmt(ing);
+  document.getElementById('rFijos').textContent = fmt(fij);
+  document.getElementById('rMsi').textContent = fmt(msi);
+  document.getElementById('rTotal').textContent = fmt(tot);
+  const dEl = document.getElementById('rDisponible');
+  dEl.textContent = fmt(disp);
+  dEl.className = 'value big ' + (disp >= 0 ? 'positive' : 'negative');
+  document.getElementById('rPct').textContent = pct(p);
+  const bar = document.getElementById('barPct');
+  bar.className = 'bar ' + (p > 1 ? 'danger' : p > 0.8 ? 'warn' : '');
+  bar.firstElementChild.style.width = Math.min(100, p * 100) + '%';
+  document.getElementById('rDeuda').textContent = fmt(totalDeuda());
+
+  document.getElementById('listaFijos').innerHTML = estado.fijos.map((f, i) =>
+    `<div class="row"><span class="label">${f.concepto} (día ${f.dia || 'nómina'})</span>
+     <span class="value">${fmt(f.monto)} <button class="secondary" style="width:auto;padding:4px 8px;margin:0" onclick="borrarFijo(${i})">✕</button></span></div>`
+  ).join('');
+
+  document.getElementById('listaMsi').innerHTML = estado.msi.map((m, i) => {
+    const c = msiCalculado(m);
+    return `<div class="row" style="flex-direction:column;align-items:stretch;gap:4px">
+      <div style="display:flex;justify-content:space-between">
+        <span class="label">${m.concepto}</span>
+        <span class="badge ${c.activo ? 'no' : 'ok'}">${c.activo ? 'ACTIVO' : 'PAGADO'}</span>
+      </div>
+      <div class="small">Pago: ${fmt(m.pago)} · Mes ${c.mesActual}/${m.meses} · Saldo: ${fmt(c.saldo)}</div>
+      <div class="bar ${c.activo ? 'warn' : ''}"><div style="width:${(c.pagado / m.deuda) * 100}%"></div></div>
+      <button class="secondary" style="width:auto;padding:4px 8px;margin:0" onclick="borrarMsi(${i})">Eliminar</button>
+    </div>`;
+  }).join('');
+
+  const fijos1 = estado.fijos.filter(f => f.dia > 0 && f.dia <= 15).reduce((s, f) => s + Number(f.monto), 0);
+  const fijos2 = estado.fijos.filter(f => f.dia === 0 || f.dia > 15).reduce((s, f) => s + Number(f.monto), 0);
+  const msi1 = estado.msi.filter(m => msiCalculado(m).activo && m.dia <= 15).reduce((s, m) => s + Number(m.pago), 0);
+  const msi2 = estado.msi.filter(m => msiCalculado(m).activo && m.dia > 15).reduce((s, m) => s + Number(m.pago), 0);
+  const g1 = fijos1 + msi1, g2 = fijos2 + msi2;
+  const i1 = Number(estado.sueldo1), i2 = Number(estado.sueldo2);
+  document.getElementById('qIng1').textContent = fmt(i1);
+  document.getElementById('qIng2').textContent = fmt(i2);
+  document.getElementById('qGasto1').textContent = fmt(g1);
+  document.getElementById('qGasto2').textContent = fmt(g2);
+  document.getElementById('qPct1').textContent = pct(i1 ? g1 / i1 : 0);
+  document.getElementById('qPct2').textContent = pct(i2 ? g2 / i2 : 0);
+  document.getElementById('qDisp1').textContent = fmt(i1 - g1);
+  document.getElementById('qDisp2').textContent = fmt(i2 - g2);
+  const falta = Math.max(0, g2 - i2);
+  document.getElementById('qGuardar').textContent = fmt(falta);
+  document.getElementById('qPctReserva').textContent = pct(i1 ? falta / i1 : 0);
+
+  const hoy = new Date();
+  const diaHoy = hoy.getDate();
+  const recs = [];
+  estado.fijos.forEach(f => { if (f.dia > 0) recs.push({ dia: f.dia, concepto: f.concepto, monto: f.monto, quincena: f.dia <= 15 ? '1ª' : '2ª', key: 'fijo_' + f.concepto }); });
+  estado.msi.forEach(m => { if (msiCalculado(m).activo) recs.push({ dia: m.dia, concepto: m.concepto, monto: m.pago, quincena: m.dia <= 15 ? '1ª' : '2ª', key: 'msi_' + m.concepto }); });
+  recs.sort((a, b) => a.dia - b.dia);
+  document.getElementById('listaRecordatorios').innerHTML = recs.map(r => {
+    const pagado = estado.pagados[r.key] === estado.fechaCorte;
+    const vencido = !pagado && diaHoy >= r.dia && estado.fechaCorte.slice(0,7) === hoy.toISOString().slice(0,7);
+    return `<div class="row">
+      <span class="label">Día ${r.dia} · ${r.concepto} (${r.quincena})<br><span class="small">${fmt(r.monto)}</span></span>
+      <span class="value">
+        <button class="secondary" style="width:auto;padding:4px 8px;margin:0" onclick="togglePagado('${r.key}')">${pagado ? '✅' : '⭕'}</button>
+        ${vencido ? '<span class="warn">⚠️</span>' : ''}
+      </span>
+    </div>`;
+  }).join('');
+
+  document.getElementById('sueldo1').value = estado.sueldo1;
+  document.getElementById('sueldo2').value = estado.sueldo2;
+}
+
+function showTab(t, ev) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+  if (ev && ev.target) ev.target.classList.add('active');
+  ['resumen','fijos','msi','quincenas','recordatorios','ajustes'].forEach(x => {
+    document.getElementById('tab-' + x).classList.toggle('hidden', x !== t);
+  });
+}
+function guardarFechaCorte() { estado.fechaCorte = document.getElementById('fechaCorte').value; guardar(); render(); }
+function agregarFijo() {
+  const c = document.getElementById('fijoConcepto').value.trim();
+  const m = parseFloat(document.getElementById('fijoMonto').value);
+  const d = parseInt(document.getElementById('fijoDia').value) || 0;
+  if (!c || isNaN(m)) return alert('Faltan datos');
+  estado.fijos.push({ concepto: c, monto: m, dia: d });
+  document.getElementById('fijoConcepto').value = '';
+  document.getElementById('fijoMonto').value = '';
+  document.getElementById('fijoDia').value = '';
+  guardar(); render();
+}
+function borrarFijo(i) { if (confirm('¿Eliminar?')) { estado.fijos.splice(i, 1); guardar(); render(); } }
+function agregarMsi() {
+  const c = document.getElementById('msiConcepto').value.trim();
+  const deuda = parseFloat(document.getElementById('msiDeuda').value);
+  const meses = parseInt(document.getElementById('msiMeses').value);
+  const pago = parseFloat(document.getElementById('msiPago').value);
+  const inicio = document.getElementById('msiInicio').value;
+  const dia = parseInt(document.getElementById('msiDia').value) || 8;
+  if (!c || isNaN(deuda) || isNaN(meses) || isNaN(pago) || !inicio) return alert('Faltan datos');
+  estado.msi.push({ concepto: c, deuda, meses, pago, inicio, dia });
+  guardar(); render();
+  ['msiConcepto','msiDeuda','msiMeses','msiPago','msiInicio','msiDia'].forEach(id => document.getElementById(id).value = '');
+}
+function borrarMsi(i) { if (confirm('¿Eliminar?')) { estado.msi.splice(i, 1); guardar(); render(); } }
+function togglePagado(key) { estado.pagados[key] = estado.pagados[key] === estado.fechaCorte ? null : estado.fechaCorte; guardar(); render(); }
+function guardarSueldos() { estado.sueldo1 = parseFloat(document.getElementById('sueldo1').value) || 0; estado.sueldo2 = parseFloat(document.getElementById('sueldo2').value) || 0; guardar(); render(); alert('Guardado'); }
+function exportar() {
+  const blob = new Blob([JSON.stringify(estado, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'finanzas-jonna.json'; a.click();
+}
+function importar(e) {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader(); r.onload = ev => { try { estado = JSON.parse(ev.target.result); guardar(); render(); alert('Importado'); } catch(err) { alert('Archivo inválido'); } }; r.readAsText(f);
+}
+function resetear() { if (confirm('¿Borrar todo?')) { localStorage.removeItem(LS_KEY); location.reload(); } }
+
+cargar(); render();
+</script>
+</body>
+</html>
