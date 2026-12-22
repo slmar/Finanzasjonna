@@ -86,7 +86,7 @@
     </div>
     <div class="card">
       <h2>Deuda total restante</h2>
-      <div class="row"><span class="label">Saldo MSI + cel (al inicio del mes)</span><span class="value big" id="rDeuda"></span></div>
+      <div class="row"><span class="label">Saldo MSI + cel (antes de pagos de este mes)</span><span class="value big" id="rDeuda"></span></div>
     </div>
   </div>
 
@@ -177,7 +177,7 @@
 </div>
 
 <script>
-const LS_KEY = 'finanzasJonna_v5';
+const LS_KEY = 'finanzasJonna_v6';
 let estado = {
   fechaCorte: '2026-01-01',
   sueldo1: 8000,
@@ -202,12 +202,18 @@ let estado = {
 };
 
 function cargar() {
-  const raw = localStorage.getItem(LS_KEY) || localStorage.getItem('finanzasJonna_v4') || localStorage.getItem('finanzasJonna_v3') || localStorage.getItem('finanzasJonna_v2') || localStorage.getItem('finanzasJonna_v1');
+  const raw = localStorage.getItem(LS_KEY) || localStorage.getItem('finanzasJonna_v5') || localStorage.getItem('finanzasJonna_v4') || localStorage.getItem('finanzasJonna_v3') || localStorage.getItem('finanzasJonna_v2') || localStorage.getItem('finanzasJonna_v1');
   if (raw) { try { const d = JSON.parse(raw); estado = Object.assign(estado, d); } catch(e) {} }
-  // Ajuste específico: si el cel venía con inicio viejo, corregirlo a oct 2026
+  // Migración forzada: cel = oct 2026; cosa 5 y 6 = ene 2026, 1 mes, pago = deuda
   estado.msi = estado.msi.map(m => {
-    if (m.concepto === 'cel' && (m.inicio === '2025-11-01' || m.inicio === '2025-10-01')) {
-      return { ...m, inicio: '2026-10-01', meses: 15, pago: 2000, deuda: 30000 };
+    if (m.concepto === 'cel') {
+      return { ...m, inicio: '2026-10-01', meses: 15, pago: 2000, deuda: 30000, dia: 28 };
+    }
+    if (m.concepto === 'cosa 5 palacio') {
+      return { ...m, inicio: '2026-01-01', meses: 1, pago: 1909, deuda: 1909, dia: 8 };
+    }
+    if (m.concepto === 'cosa 6 palacio') {
+      return { ...m, inicio: '2026-01-01', meses: 1, pago: 3000, deuda: 3000, dia: 8 };
     }
     return m;
   });
@@ -240,18 +246,20 @@ function msiCalculado(m, corte) {
   const trans = mesesEntre(m.inicio, corte);
   const mesActual = empezo ? Math.min(trans + 1, m.meses) : 0;
 
-  // Toca pagar este mes de corte: ya empezó, está en rango y mesActual entre 1 y meses
+  // ¿Toca pagar ESTE mes de corte?
+  // Debe estar dentro del rango de meses Y ya haber empezado (mesActual >= 1)
   const activo = empezo && enRango && mesActual >= 1 && mesActual <= m.meses;
 
   // Saldo ANTES de este pago (lo que debes al inicio del mes de corte)
   const pagadoAntes = m.pago * Math.max(0, mesActual - 1);
   const saldoAntes = Math.max(0, m.deuda - pagadoAntes);
 
-  // Saldo DESPUÉS de este pago
+  // Saldo DESPUÉS de este pago (lo que deberás el próximo mes)
   const pagadoDespues = m.pago * mesActual;
   const saldoDespues = Math.max(0, m.deuda - pagadoDespues);
 
   const pendiente = !empezo;
+  // PAGADO solo si ya pasó el rango y ya empezó, o si el saldo después es 0 y ya no está en rango
   const pagadoTotal = empezo && !enRango;
 
   return {
