@@ -426,4 +426,41 @@ function agregarMsi() {
   const deuda = parseFloat(document.getElementById('msiDeuda').value);
   const meses = parseInt(document.getElementById('msiMeses').value);
   const pago = parseFloat(document.getElementById('msiPago').value);
-  const inicio = document.getElementById
+  const inicio = document.getElementById('msiInicio').value;
+  const dia = parseInt(document.getElementById('msiDia').value) || 8;
+  if (!c || isNaN(deuda) || isNaN(meses) || isNaN(pago) || !inicio) return alert('Faltan datos');
+  estado.msi.push({ concepto: c, deuda, meses, pago, inicio, dia });
+  guardar(); render();
+  ['msiConcepto','msiDeuda','msiMeses','msiPago','msiInicio','msiDia'].forEach(id => document.getElementById(id).value = '');
+}
+function borrarMsi(i) { if (confirm('¿Eliminar?')) { estado.msi.splice(i, 1); guardar(); render(); } }
+function editarMsi(i) { estado.editando = estado.editando === 'msi_' + i ? null : 'msi_' + i; render(); }
+function guardarMsi(i) {
+  const pago = parseFloat(document.getElementById('em_pago_' + i).value);
+  const inicio = document.getElementById('em_inicio_' + i).value;
+  const dia = parseInt(document.getElementById('em_dia_' + i).value) || 8;
+  const meses = parseInt(document.getElementById('em_meses_' + i).value);
+  if (isNaN(pago) || !inicio || isNaN(meses)) return alert('Datos inválidos');
+  estado.msi[i].pago = pago;
+  estado.msi[i].inicio = inicio;
+  estado.msi[i].dia = dia;
+  estado.msi[i].meses = meses;
+  estado.msi[i].deuda = pago * meses;
+  estado.editando = null; guardar(); render();
+}
+function togglePagado(key) { estado.pagados[key] = estado.pagados[key] === estado.fechaCorte ? null : estado.fechaCorte; guardar(); render(); }
+function guardarSueldos() { estado.sueldo1 = parseFloat(document.getElementById('sueldo1').value) || 0; estado.sueldo2 = parseFloat(document.getElementById('sueldo2').value) || 0; guardar(); render(); alert('Guardado'); }
+function exportar() {
+  const blob = new Blob([JSON.stringify(estado, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'finanzas-jonna.json'; a.click();
+}
+function importar(e) {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader(); r.onload = ev => { try { estado = JSON.parse(ev.target.result); guardar(); render(); alert('Importado'); } catch(err) { alert('Archivo inválido'); } }; r.readAsText(f);
+}
+function resetear() { if (confirm('¿Borrar todo?')) { localStorage.removeItem(LS_KEY); location.reload(); } }
+
+cargar(); render();
+</script>
+</body>
+</html>
