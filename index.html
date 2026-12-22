@@ -71,6 +71,7 @@
     <div class="card">
       <h2>Fecha de corte</h2>
       <input type="date" id="fechaCorte" onchange="guardarFechaCorte()">
+      <button class="secondary" onclick="ponerHoy()">📅 Poner hoy</button>
       <p class="small">Cámbiala para simular cualquier mes.</p>
     </div>
     <div class="card">
@@ -176,9 +177,9 @@
 </div>
 
 <script>
-const LS_KEY = 'finanzasJonna_v3';
+const LS_KEY = 'finanzasJonna_v4';
 let estado = {
-  fechaCorte: new Date().toISOString().slice(0,10),
+  fechaCorte: '2026-01-01',
   sueldo1: 8000,
   sueldo2: 8000,
   fijos: [
@@ -201,52 +202,66 @@ let estado = {
 };
 
 function cargar() {
-  const raw = localStorage.getItem(LS_KEY) || localStorage.getItem('finanzasJonna_v2') || localStorage.getItem('finanzasJonna_v1');
+  const raw = localStorage.getItem(LS_KEY) || localStorage.getItem('finanzasJonna_v3') || localStorage.getItem('finanzasJonna_v2') || localStorage.getItem('finanzasJonna_v1');
   if (raw) { try { const d = JSON.parse(raw); estado = Object.assign(estado, d); } catch(e) {} }
 }
 function guardar() { localStorage.setItem(LS_KEY, JSON.stringify(estado)); }
 function fmt(n) { return '$' + Number(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 function pct(n) { return (n*100).toFixed(2) + '%'; }
 
-// Meses completos entre dos fechas (0 si corte < inicio)
-function mesesEntre(inicio, corte) {
-  const i = new Date(inicio + 'T00:00:00');
-  const c = new Date(corte + 'T00:00:00');
-  if (c < i) return 0;
-  let m = (c.getFullYear() - i.getFullYear()) * 12 + (c.getMonth() - i.getMonth());
-  if (c.getDate() < i.getDate()) m--;
+// ---- FECHAS SIN ZONA HORARIA ----
+function ymd(s) {
+  // "2026-01-01" -> {y:2026, m:1, d:1}
+  const [y, m, d] = s.split('-').map(Number);
+  return { y, m, d };
+}
+function ymdToNum(s) {
+  const { y, m, d } = ymd(s);
+  return y * 10000 + m * 100 + d;
+}
+// Diferencia en meses entre dos "YYYY-MM-DD" (0 si fin < inicio)
+function mesesEntre(inicio, fin) {
+  const a = ymd(inicio), b = ymd(fin);
+  let m = (b.y - a.y) * 12 + (b.m - a.m);
+  if (b.d < a.d) m--;
   return Math.max(0, m);
 }
+// ¿fin está en el rango [inicio, inicio + meses - 1]? (por mes calendario)
+function dentroDeRangoMsi(inicio, meses, corte) {
+  const a = ymd(inicio), c = ymd(corte);
+  const inicioNum = a.y * 12 + a.m;
+  const finNum = inicioNum + meses - 1;
+  const corteNum = c.y * 12 + c.m;
+  return corteNum >= inicioNum && corteNum <= finNum;
+}
+// ¿corte >= inicio? (ya empezó)
+function yaEmpezo(inicio, corte) {
+  return ymdToNum(corte) >= ymdToNum(inicio);
+}
 
-// Cálculo correcto de un MSI con fecha de corte dada
 function msiCalculado(m, corte) {
-  const corteDate = new Date(corte + 'T00:00:00');
-  const inicioDate = new Date(m.inicio + 'T00:00:00');
-  const mesesTrans = mesesEntre(m.inicio, corte);
+  const empezo = yaEmpezo(m.inicio, corte);
+  const enRango = dentroDeRangoMsi(m.inicio, m.meses, corte);
 
-  // ¿Ya empezó? (corte >= inicio)
-  const yaEmpezo = corteDate >= inicioDate;
-  // Mes actual del MSI: 1-based, tope en m.meses
-  const mesActual = yaEmpezo ? Math.min(mesesTrans + 1, m.meses) : 0;
-
-  // ¿Toca pagar ESTE mes de corte?
-  // Sí, si ya empezó, no ha terminado, y el mes de corte está dentro del rango [inicio, inicio+meses-1]
-  const finDate = new Date(inicioDate.getFullYear(), inicioDate.getMonth() + m.meses, inicioDate.getDate());
-  const dentroRango = yaEmpezo && corteDate < finDate;
+  // meses transcurridos completos + 1 (si ya empezó)
+  const trans = mesesEntre(m.inicio, corte);
+  const mesActual = empezo ? Math.min(trans + 1, m.meses) : 0;
 
   const pagado = m.pago * mesActual;
   const saldo = Math.max(0, m.deuda - pagado);
-  const activo = dentroRango && saldo > 0.01;
-  const pendiente = !yaEmpezo;
-  const pagadoTotal = saldo <= 0.01 || !dentroRango && yaEmpezo;
+
+  // ¿toca pagar ESTE mes de corte?
+  const activo = enRango && saldo > 0.01;
+  const pendiente = !empezo;
+  const pagadoTotal = saldo <= 0.01 || (empezo && !enRango);
 
   return {
     mesActual,
     pagado,
     saldo,
-    activo,        // toca pagar este mes
-    pendiente,     // aún no empieza
-    pagadoTotal,   // ya terminó
+    activo,
+    pendiente,
+    pagadoTotal,
     pagoDelMes: activo ? Number(m.pago) : 0
   };
 }
@@ -319,12 +334,12 @@ function render() {
     </div>`;
   }).join('');
 
-  // Quincenas (ahorro 4590 en cada quincena)
+  // Quincenas
   const ahorro = estado.fijos.filter(f => f.dia === 0).reduce((s, f) => s + Number(f.monto), 0);
   const fijos1 = estado.fijos.filter(f => f.dia > 0 && f.dia <= 15).reduce((s, f) => s + Number(f.monto), 0);
   const fijos2 = estado.fijos.filter(f => f.dia > 15).reduce((s, f) => s + Number(f.monto), 0);
-  const msi1 = estado.msi.filter(m => msiCalculado(m, estado.fechaCorte).activo && m.dia <= 15).reduce((s, m) => s + Number(m.pago), 0);
-  const msi2 = estado.msi.filter(m => msiCalculado(m, estado.fechaCorte).activo && m.dia > 15).reduce((s, m) => s + Number(m.pago), 0);
+  const msi1 = estado.msi.filter(m => { const c = msiCalculado(m, estado.fechaCorte); return c.activo && m.dia <= 15; }).reduce((s, m) => s + Number(m.pago), 0);
+  const msi2 = estado.msi.filter(m => { const c = msiCalculado(m, estado.fechaCorte); return c.activo && m.dia > 15; }).reduce((s, m) => s + Number(m.pago), 0);
   const g1 = fijos1 + msi1 + ahorro;
   const g2 = fijos2 + msi2 + ahorro;
   const i1 = Number(estado.sueldo1), i2 = Number(estado.sueldo2);
@@ -348,10 +363,10 @@ function render() {
 
 function renderProyeccion() {
   const meses = [];
-  const inicio = new Date('2026-01-01T00:00:00');
-  for (let i = 0; i < 24; i++) {
-    const d = new Date(inicio.getFullYear(), inicio.getMonth() + i, 1);
-    meses.push(d.toISOString().slice(0,10));
+  for (let y = 2026; y <= 2027; y++) {
+    for (let m = 1; m <= 12; m++) {
+      meses.push(`${y}-${String(m).padStart(2,'0')}-01`);
+    }
   }
   const ing = totalIngresos(), fij = totalFijos();
   let html = '<tr><th>Mes</th><th>Ingresos</th><th>Fijos</th><th>MSI</th><th>Total</th><th>Disp.</th><th>Deuda</th></tr>';
@@ -359,7 +374,7 @@ function renderProyeccion() {
     const msi = estado.msi.reduce((s, m) => s + msiCalculado(m, f).pagoDelMes, 0);
     const tot = fij + msi, disp = ing - tot;
     const deuda = estado.msi.reduce((s, m) => s + msiCalculado(m, f).saldo, 0);
-    const nombre = new Date(f + 'T00:00:00').toLocaleDateString('es-MX', { month: 'short', year: '2-digit' });
+    const nombre = new Date(f + 'T12:00:00').toLocaleDateString('es-MX', { month: 'short', year: '2-digit' });
     html += `<tr>
       <td>${nombre}</td>
       <td>${fmt(ing)}</td>
@@ -401,6 +416,11 @@ function showTab(t, ev) {
   });
 }
 function guardarFechaCorte() { estado.fechaCorte = document.getElementById('fechaCorte').value; guardar(); render(); }
+function ponerHoy() {
+  const d = new Date();
+  estado.fechaCorte = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  guardar(); render();
+}
 function agregarFijo() {
   const c = document.getElementById('fijoConcepto').value.trim();
   const m = parseFloat(document.getElementById('fijoMonto').value);
